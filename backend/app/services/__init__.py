@@ -4,6 +4,7 @@ from __future__ import annotations
 from app.services.base import BaseModuleService
 from app.services.zone import ZoneService
 from app.services.reserve import ReserveService
+from app.services.reserve_review import ReserveReviewService
 from app.services.plan import PlanService
 from app.services.safety import SafetyService
 from app.services.env_review import EnvReviewService
@@ -26,6 +27,7 @@ from app.services.indicator import IndicatorService
 SERVICES: dict[str, BaseModuleService] = {
     "zone": ZoneService(),
     "reserve": ReserveService(),
+    "reserve_review": ReserveReviewService(),
     "plan": PlanService(),
     "safety": SafetyService(),
     "env_review": EnvReviewService(),

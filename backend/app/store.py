@@ -12,26 +12,55 @@ from app.seed import SEED_ROWS
 
 class Store:
     def __init__(self):
-        self.path = Path(os.environ.get("WORKBENCH_DB", "runtime/workbench.sqlite3"))
-        self.path.parent.mkdir(parents=True, exist_ok=True)
         self.active = ContextVar("workbench_transaction", default=None)
-        with closing(self.connect()) as db, db:
-            db.execute(
-                "CREATE TABLE IF NOT EXISTS modules (name TEXT PRIMARY KEY, records TEXT NOT NULL)"
-            )
-            db.executemany(
-                "INSERT OR IGNORE INTO modules VALUES (?,?)",
-                [
-                    (name, json.dumps(rows, ensure_ascii=False))
-                    for name, rows in SEED_ROWS.items()
-                ],
-            )
+        # 预建默认库；测试通过 WORKBENCH_DB 切换到其他库时由 connect 自动初始化。
+        with closing(self.connect()) as conn:
+            self._bootstrap(conn)
+
+    @property
+    def path(self):
+        # 每次连接时解析路径，使测试可用 WORKBENCH_DB 指向临时库。
+        return Path(os.environ.get("WORKBENCH_DB", "runtime/workbench.sqlite3"))
 
     def connect(self):
-        return sqlite3.connect(self.path, timeout=10)
+        path = self.path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        conn = sqlite3.connect(path, timeout=10)
+        self._bootstrap(conn)
+        return conn
 
+    @staticmethod
+    def _bootstrap(conn):
+        # 幂等建表并播种；不关闭连接，由调用方负责释放。
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS modules (name TEXT PRIMARY KEY, records TEXT NOT NULL)"
+        )
+        conn.executemany(
+            "INSERT OR IGNORE INTO modules VALUES (?,?)",
+            [
+                (name, json.dumps(rows, ensure_ascii=False))
+                for name, rows in SEED_ROWS.items()
+            ],
+        )
+        conn.commit()
     @contextmanager
     def edit(self, module):
+        active = self.active.get()
+        if active is not None:
+            # 复用外层事务连接：跨模块写入在同一个 SQLite 事务内完成，避免自锁。
+            db, _outer_module, _records = active
+            nested_records = self.read(db, module)
+            token = self.active.set((db, module, nested_records))
+            try:
+                yield
+                db.execute(
+                    "UPDATE modules SET records=? WHERE name=?",
+                    (json.dumps(nested_records, ensure_ascii=False), module),
+                )
+            finally:
+                self.active.reset(token)
+            return
+
         with closing(self.connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
             records = self.read(db, module)

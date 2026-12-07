@@ -1,7 +1,9 @@
 """运行配置：端口、跨域、运行环境。"""
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass, field
+from datetime import date
 
 
 @dataclass(frozen=True)
@@ -20,3 +22,9 @@ class Settings:
 
 
 settings = Settings()
+
+
+def current_date() -> date:
+    """业务当前日期：默认取运行环境的基准日，可用 WORKBENCH_DATE 覆盖（测试用）。"""
+    raw = os.environ.get("WORKBENCH_DATE", "2026-12-07")
+    return date.fromisoformat(raw[:10])
